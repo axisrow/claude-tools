@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pepe • Telegram Stickers"
+  short_description: "Анимированные стикеры Пепе для Telegram с TGS и WebM"
+  default_prompt: "Используй $pepe-tg-stickers и приложенный рисунок, чтобы сделать стикер, где Пепе обнимает сердце. Подготовь TGS, WebM и GIF."

@@ -1,0 +1,12 @@
+{
+  "name": "pepe-tg-stickers",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@lottiefiles/dotlottie-web": "0.83.2",
+    "esm-potrace-wasm": "0.5.1"
+  }
+}
