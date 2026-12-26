@@ -77,7 +77,11 @@ if printf '%s' "$CMD_NORM" | grep -Eq 'git branch -[Dd]( |$)'; then
 fi
 
 # 6. gh pr merge с удалением ветки, в том числе без номера PR.
-if printf '%s' "$CMD_NORM" | grep -Eq '^gh pr merge( .+)? (--delete-branch|-d)(=true)?( |$)'; then
+# Перед d в группе допустимы флаги без аргумента (-sd), но не -b/-t и т.п.
+# После d возможен следующий короткий флаг (-ds), значение или граница аргумента.
+DELETE_FLAG='(--delete-branch|-[msr]*d)(=(1|t|T|true|True|TRUE))?([ ;&|<>]|$)'
+DELETE_GROUP='-[msr]*d[msrdAbFtR]'
+if printf '%s' "$CMD_NORM" | grep -Eq "^gh pr merge( .+)? ($DELETE_FLAG|$DELETE_GROUP)"; then
   ask "gh pr merge --delete-branch: после слияния ветка будет удалена. GitHub может закрыть stacked PR, для которых эта ветка служит базой. Подтвердить?"
 fi
 
