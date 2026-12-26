@@ -23,6 +23,33 @@ check() {
   fi
 }
 
+# Git принимает все непустые однозначные префиксы этих опций.
+for flag in --h --ha --har --hard; do
+  check 'git reset' "git reset $flag"
+  check pass "git reset -- $flag"
+done
+for flag in --f --fo --for --forc --force; do
+  check 'git clean' "git clean $flag -d"
+  check pass "git clean $flag -d -n"
+done
+
+# Редиректы не попадают в argv. Проверяем также цели, похожие на опции.
+for redir in '2>/dev/null' '2>> "my log"' '2>&1' '<input' '&>out' '> -n' '2>err <in'; do
+  check 'git checkout' "git checkout $redir -- file"
+  check 'git clean' "git clean $redir -fd"
+  check pass "git clean $redir -fd -n"
+done
+check 'git restore' 'git \
+  restore .'
+check 'git reset' 'git re\
+set --ha\
+rd'
+check 'git stash' 'git>out stash'
+check 'git clean' 'git clean>out -fd'
+check pass 'git reset > --hard'
+check pass 'git clean -fd >out -n'
+check pass 'git -C "dir>name" status'
+
 for cmd in 'git stash' 'git   stash    push' $' \tgit\tstash pop' 'git stash list' \
   'git checkout -- file' 'git checkout HEAD -- file' 'git restore .' \
   'git reset --hard HEAD~' 'git clean -fd' 'git clean -xdf' 'git clean -f -d' \
