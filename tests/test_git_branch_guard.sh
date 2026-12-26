@@ -28,6 +28,14 @@ for cmd in 'gh pr merge 145 --squash --delete-branch' \
            'gh pr merge 145 --delete-branch;' \
            'gh pr merge 145 --delete-branch&&echo done' \
            'gh pr merge 145 -d>log' \
+           $'gh pr merge 145 --squash \\\n  --delete-branch' \
+           $'gh\\\n pr merge --body "--delete-branch" -d' \
+           'gh pr merge --body "" -d' \
+           $'gh pr merge 145 --body "one\ntwo" --delete-branch' \
+           $'gh -R example/project pr \\\n merge 145 --delete-\\\nbranch' \
+           'gh pr merge 145 --delete-branch="true"' \
+           "gh pr merge 145 -sd='1'" \
+           'gh pr merge 145 "--delete-branch"' \
            'gh pr merge --delete-branch=true'; do
   output="$(run_hook "$cmd")"
   jq -es 'length == 1 and (.[0].hookSpecificOutput |
@@ -44,6 +52,12 @@ for cmd in 'gh pr merge 145 --squash' 'gh pr merge --delete-branch=false' \
            'gh pr merge 145 --delete-branch=0' \
            'gh pr merge 145 --delete-branch=bad' \
            'gh pr merge 145 -bdraft' \
+           'gh pr merge 145 --delete-branch="false"' \
+           "gh pr merge 145 --delete-branch='false'" \
+           $'gh pr merge 145 --body "one\n --delete-branch example"' \
+           'gh pr merge --body "--delete-branch"' \
+           "gh pr merge -t '-sd'" \
+           $'gh pr merge 145\necho --delete-branch' \
            'gh pr merge 145 -sx' \
            'gh pr merge --delete-branch-extra' 'echo gh pr merge -d'; do
   output="$(run_hook "$cmd")"

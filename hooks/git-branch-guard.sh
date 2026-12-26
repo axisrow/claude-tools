@@ -27,6 +27,7 @@ CMD="$(jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 CMD_NORM="$(printf '%s' "$CMD" | tr -s ' \t' ' ')"
 # Первое слово — чтобы отличить алиас/обёртку от настоящего git/gh.
 FIRST="${CMD_NORM%% *}"
+if [[ "${FIRST//$'\\\n'/}" == gh ]]; then FIRST=gh; fi
 
 # Если это не git/gh (возможно через sudo/env/путь) — не наше.
 case "$FIRST" in
@@ -77,13 +78,48 @@ if printf '%s' "$CMD_NORM" | grep -Eq 'git branch -[Dd]( |$)'; then
 fi
 
 # 6. gh pr merge с удалением ветки, в том числе без номера PR.
+[[ "$FIRST" == gh ]] || exit 0
+
+# Для проверки merge снимаем кавычки без исполнения команды. Пробелы и переводы
+# строк внутри аргумента (например, --body) не должны создавать отдельные флаги.
+MERGE_CMD="$(printf '%s' "$CMD" | LC_ALL=C awk '
+  function emit() {
+    if (!started) return
+    # Текст после --body/--subject может сам выглядеть как флаг или быть пустым.
+    printf "%s%s", (value ? "=" : sep), word
+    sep = " "
+    value = !value && word ~ /^(--body|--subject|-b|-t)$/
+    word = ""
+    started = 0
+  }
+  NR > 1 {
+    if (!escaped && !quote) { emit(); print ""; value = 0; sep = "" }
+    if (!escaped && quote) word = word "_"
+    escaped = 0
+  }
+  {
+    for (i = 1; i <= length($0); i++) {
+      c = substr($0, i, 1)
+      if (escaped) escaped = 0
+      else if (c == "\\" && quote != "\047") { escaped = 1; continue }
+      else if (c == quote) { quote = ""; continue }
+      else if (!quote && (c == "\047" || c == "\"")) { started = 1; quote = c; continue }
+      else if (!quote && c ~ /[ \t]/) { emit(); continue }
+      else if (!quote) { started = 1; word = word c; continue }
+      started = 1
+      word = word (c ~ /[ \t;&|<>]/ ? "_" : c)
+    }
+  }
+  END { emit() }
+')"
+
 # Перед d в группе допустимы флаги без аргумента (-sd), но не -b/-t и т.п.
 # После d возможен следующий короткий флаг (-ds), значение или граница аргумента.
 DELETE_FLAG='(--delete-branch|-[msr]*d)(=(1|t|T|true|True|TRUE))?([ ;&|<>]|$)'
 DELETE_GROUP='-[msr]*d[msrdAbFtR]'
 # gh принимает -R/--repo и перед pr, и перед merge (включая -Rowner/repo).
 REPO_FLAGS='( (-R[ =]?|--repo[ =])[^ ]+)*'
-if printf '%s' "$CMD_NORM" | grep -Eq "^gh$REPO_FLAGS pr$REPO_FLAGS merge( .+)? ($DELETE_FLAG|$DELETE_GROUP)"; then
+if printf '%s' "$MERGE_CMD" | grep -Eq "^gh$REPO_FLAGS pr$REPO_FLAGS merge( .+)? ($DELETE_FLAG|$DELETE_GROUP)"; then
   ask "gh pr merge --delete-branch: после слияния ветка будет удалена. GitHub может закрыть stacked PR, для которых эта ветка служит базой. Подтвердить?"
 fi
 
