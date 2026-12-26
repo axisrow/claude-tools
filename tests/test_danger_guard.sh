@@ -63,3 +63,24 @@ check 'проекта' 'mv f ../../f'
 cd ..
 CLAUDE_PROJECT_DIR='' check 'проекта' 'rm -rf data'
 echo 'OK: scope'
+
+export HOME="$sandbox/logtest"
+log="$HOME/.claude/logs/danger-guard.jsonl"
+stats="$repo/bin/guard-stats"
+check pass 'git status'
+[[ ! -e $log ]]
+check 'git stash' $'git   stash push -m "test"\necho x'
+check 'git stash' 'git stash list'
+check 'проекта' 'ssh server status'
+jq -se 'length==3 and all(.[]; .hookId=="danger-guard" and
+  .sessionId=="mock" and .decision=="ask" and (.time | fromdateiso8601 > 0)) and
+  .[0].command=="git   stash push -m \"test\"\necho x" and .[2].pattern=="ssh"' "$log" >/dev/null
+[[ $(wc -l < "$log") -eq 3 ]]
+[[ $(ls -l "$log" | cut -c1-10) == -rw------- ]]
+echo 'broken' >> "$log"
+[[ $("$stats") == $'2\task\tgit stash\n1\task\tssh' ]]
+HOME="$sandbox/missing" "$stats"
+mkdir -p "$sandbox/blocked"
+touch "$sandbox/blocked/.claude"
+HOME="$sandbox/blocked" check 'git stash' 'git stash'
+echo 'OK: log + stats'

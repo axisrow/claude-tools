@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Число срабатываний, решение и паттерн. Не выводим команды из журнала.
+set -euo pipefail
+log="$HOME/.claude/logs/danger-guard.jsonl"
+[[ -f $log && ! -L $log ]] || exit 0
+jq -Rn -r '
+  reduce (inputs | fromjson? | objects | select(.hookId=="danger-guard")
+    | [.decision,.pattern] | @tsv) as $key ({}; .[$key] += 1)
+  | to_entries | sort_by(-.value,.key)[] | "\(.value)\t\(.key)"
+' "$log"

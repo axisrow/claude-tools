@@ -6,7 +6,22 @@ input=$(jq -ce 'select(.tool_input.command | type == "string")' 2>/dev/null) || 
 cmd=$(jq -r '.tool_input.command' <<< "$input")
 norm=$(printf '%s' "$cmd" | tr -s ' \t' ' ')
 
+# Журнал содержит исходную команду. Создаём приватно, не пишем в симлинки.
+log_match() (
+  [[ -n ${HOME:-} ]] || return 1
+  local dir="$HOME/.claude/logs"
+  local log="$dir/danger-guard.jsonl"
+  umask 077
+  mkdir -p "$dir" || return 1
+  [[ ! -L $log && ( ! -e $log || -f $log ) ]] || return 1
+  jq -c --arg pattern "$1" '{
+    time:(now | todateiso8601),hookId:"danger-guard",pattern:$pattern,
+    command:.tool_input.command,decision:"ask",sessionId:(.session_id // .sessionId // null)
+  }' <<< "$input" >> "$log"
+)
+
 ask() {
+  log_match "$1" 2>/dev/null || :  # Ошибка записи не должна отменить ask.
   jq -nc --arg reason "$2" '{hookSpecificOutput:{
     hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$reason}}'
   exit 0
