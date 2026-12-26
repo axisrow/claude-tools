@@ -36,7 +36,9 @@ else
   [[ $probe == 0 || $scope == --project ]] || die '--probe требует --project'
 fi
 command -v jq >/dev/null || die 'нужен jq'
-dir=$(cd -P -- "$dir" && pwd) || die 'каталог недоступен'
+# Маркер защищает завершающие переводы строки пути от удаления в $(...).
+dir=$(cd -P -- "$dir" && printf '%s.' "$PWD") || die 'каталог недоступен'
+dir=${dir%.}
 config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 status=0
 
@@ -110,7 +112,8 @@ project() {
   echo "$path"
   key=$(jq -nr --arg p "$path" '$p|gsub("[^a-zA-Z0-9]";"-")') || die 'ошибка пути'
   memory="$config/projects/$key/memory"
-  if [[ $mode == audit && ( -e $path/CLAUDE.md || -L $path/CLAUDE.md ) ]]; then
+  if [[ $mode == audit && ( -e $path/CLAUDE.md || -L $path/CLAUDE.md ) &&
+        ! ( $scope == --fleet && -L $path/CLAUDE.md ) ]]; then
     measure "$path/CLAUDE.md"
   fi
   [[ ! -L $config/projects && ! -L $config/projects/$key && ! -L $memory ]] || die "симлинк на пути к $memory"

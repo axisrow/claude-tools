@@ -81,4 +81,29 @@ check 0 cleanup --project "$p" --apply
 check 0 audit --project "$p"
 mv instructions "$p/CLAUDE.md"
 cmp original "$p/CLAUDE.md"
+
+# Два физических каталога, различающихся только завершающим переводом строки.
+other="$p"$'\n'
+other_memory="${m%/memory}-/memory"
+mkdir -p "$other" "$other_memory"
+touch -t 200001010000 "$m/plain.md" "$other_memory/other.md"
+check 0 cleanup --project "$other" --apply
+[[ -f "$m/plain.md" && -f "$other_memory/_archive/other.md" ]]
+export RESULT='{"type":"result","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}'
+: >calls
+check 0 audit --project "$other" --probe
+printf '%s -p hi --output-format json\n' "$other" >expected
+cmp expected calls
+
+# Симлинк в Git-проекте не мешает проверке памяти и соседнего проекта.
+mv "$m/plain.md" plain.md
+mv "$p/CLAUDE.md" "$p/AGENTS.md"
+ln -s AGENTS.md "$p/CLAUDE.md"
+mkdir projects/small/.git
+check 0 audit --fleet projects
+has "$m/MEMORY.md"
+has 'small/CLAUDE.md'
+[[ $(grep -c 'Итого' out) == 2 ]]
+if grep -Fq "$p/CLAUDE.md" out; then exit 1; fi
+check 2 audit --project "$p"
 echo 'context-audit OK'
