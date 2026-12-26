@@ -8,6 +8,13 @@ run_hook() {
 }
 
 for cmd in 'gh pr merge 145 --squash --delete-branch' \
+           'gh -R example/project pr merge 145 --squash --delete-branch' \
+           'gh --repo=example/project pr merge 145 -sd' \
+           'gh pr -R example/project merge 145 -d' \
+           'gh pr merge 145 --repo example/project -sd' \
+           'gh -Rexample/project pr merge -d' \
+           'gh pr -R=example/project merge -d' \
+           'gh --repo example/project pr merge -d' \
            'gh pr merge --delete-branch' \
            $'gh\tpr  merge --delete-branch 145 --squash' \
            'gh pr merge 145 -d' \
@@ -30,6 +37,9 @@ for cmd in 'gh pr merge 145 --squash --delete-branch' \
 done
 
 for cmd in 'gh pr merge 145 --squash' 'gh pr merge --delete-branch=false' \
+           'gh -R example/project pr merge 145 --squash' \
+           'gh pr --repo=example/project merge 145 -sd=false' \
+           'gh -R example/project pr merge --delete-branch=bad' \
            'gh pr merge 145 -sd=false' \
            'gh pr merge 145 --delete-branch=0' \
            'gh pr merge 145 --delete-branch=bad' \

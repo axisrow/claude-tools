@@ -81,7 +81,9 @@ fi
 # После d возможен следующий короткий флаг (-ds), значение или граница аргумента.
 DELETE_FLAG='(--delete-branch|-[msr]*d)(=(1|t|T|true|True|TRUE))?([ ;&|<>]|$)'
 DELETE_GROUP='-[msr]*d[msrdAbFtR]'
-if printf '%s' "$CMD_NORM" | grep -Eq "^gh pr merge( .+)? ($DELETE_FLAG|$DELETE_GROUP)"; then
+# gh принимает -R/--repo и перед pr, и перед merge (включая -Rowner/repo).
+REPO_FLAGS='( (-R[ =]?|--repo[ =])[^ ]+)*'
+if printf '%s' "$CMD_NORM" | grep -Eq "^gh$REPO_FLAGS pr$REPO_FLAGS merge( .+)? ($DELETE_FLAG|$DELETE_GROUP)"; then
   ask "gh pr merge --delete-branch: после слияния ветка будет удалена. GitHub может закрыть stacked PR, для которых эта ветка служит базой. Подтвердить?"
 fi
 
