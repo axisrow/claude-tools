@@ -114,4 +114,15 @@ for invalid in '' '{' '{} {}' '{"permissions":{"ask":[false]}}' '{"autoMode":{"h
   expect 2 --fix
   cmp "$work/before" "$file"
 done
+# Массив больше 128 КиБ не помещается в один аргумент jq на Linux.
+file="$work/large.json"
+export CLAUDE_SETTINGS="$file"
+jq '.permissions.ask = [range(511) | "Read(" + ("x" * 260) + tostring + ")"]' "$work/orig" >"$file"
+cp "$file" "$work/before"
+expect 0 --fix
+cmp "$work/before" "$file.bak"
+jq -e --slurpfile old "$file.bak" '
+  . == ($old[0] | .autoMode.hard_deny = (["$defaults"] + .permissions.ask))
+' "$file" >/dev/null
+expect 0
 echo 'OK permission-doctor'

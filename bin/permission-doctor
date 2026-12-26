@@ -75,9 +75,11 @@ tmp="$(mktemp "$file.tmp.XXXXXX")" || die "ошибка mktemp"
 backup=""
 trap 'rm -f "$tmp" "${backup:-}"' EXIT
 backup="$(mktemp "$file.bak.XXXXXX")" || die "ошибка mktemp"
-jq -e --argjson add "$missing" '
-  .autoMode.hard_deny = ((.autoMode.hard_deny // ["$defaults"]) + $add)
-' <<<"$settings" >"$tmp" || die "ошибка jq"
+# Оба JSON передаём через stdin, чтобы не зависеть от лимита размера аргумента.
+printf '%s\n' "$settings" "$missing" | jq -e '
+  input as $add
+  | .autoMode.hard_deny = ((.autoMode.hard_deny // ["$defaults"]) + $add)
+' >"$tmp" || die "ошибка jq"
 cp "$file" "$backup" || die "не удалось создать копию"
 [ "$(snapshot "$backup")" = "$settings" ] || die "настройки изменились, повторите проверку"
 mv -f "$backup" "$file.bak" || die "ошибка записи .bak"
