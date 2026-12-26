@@ -21,6 +21,7 @@ CLAUDE.md не лечат — агент их игнорирует. Лечит *
   Безопасная atomic-правка `settings.json`. См. ниже.
 - **`bin/permissions-audit`** — аудит + чистка `permissions.allow`: детектит слишком широкие
   паттерны (`Bash(git:*)`/`Bash(*)`) и секреты в `env`, чистит deprecated/compound мусор. См. ниже.
+- **`bin/context-audit`** — оценка объёма CLAUDE.md и MEMORY.md, архив старых заметок.
 - **`bin/merge-guard`** — массовое включение/отключение branch protection (require reviews) на
   всех личных GitHub-репо. Запрет мерджа без ревью на стороне GitHub. См. ниже.
 - **`registry.json`** — источник правды для своих хуков.
@@ -219,6 +220,48 @@ bin/permissions-audit cleanup    # удалить deprecated/compound + деду
 Тесты: `bash tests/test_permissions_audit.sh` (22 кейса: audit/cleanup, изоляция через `CLAUDE_SETTINGS`).
 
 
+## bin/context-audit — стартовый контекст и память
+
+[Замеры и методика #19](https://github.com/axisrow/claude-tools/issues/19) ·
+[Обсуждение размера baseline в Claude Code #52979](https://github.com/anthropics/claude-code/issues/52979).
+Запуск вручную из репозитория, нужны Bash и jq 1.6+.
+
+```bash
+bin/context-audit audit --fleet ~/Projects
+bin/context-audit audit --project ~/Projects/app
+bin/context-audit cleanup --project ~/Projects/app          # план
+bin/context-audit cleanup --project ~/Projects/app --apply  # перенос
+bash tests/test_context_audit.sh
+```
+
+Без аргументов проверяет текущий каталог. В режиме `--fleet` ищет каталоги с
+`.git` или `CLAUDE.md`, пропускает содержимое `.git`, `node_modules` и симлинки.
+Суммирует местный `CLAUDE.md` и
+`${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<ключ>/memory/MEMORY.md`.
+Ключ — абсолютный физический путь с заменой каждого символа вне ASCII-букв и цифр
+на `-`. Возможны совпадения ключей, нестандартные пути памяти и длинные ключи
+с хешем не учитываются. Перед переносом проверьте пути в плане.
+
+Оценка на файл — байты / (2.5 + 1.7 × доля кириллицы), ориентир ±20%.
+Базовый контекст, родительские инструкции, импорты и усечение индекса не моделируются.
+`audit` возвращает 0 без замечаний, 1 при оценке от 8000 токенов (бюджет 10 тысяч
+с запасом), строке от 1000 Б, секции от 5000 Б или старых заметках, 2 при ошибке.
+Показывает до трёх крупнейших строк и секций по номеру начала. Секция идёт до
+следующего заголовка `#`–`######`, размеры без переводов строк. Файлы инструкций
+и индекс не редактирует.
+
+Только `audit --project DIR --probe` дополнительно вызывает `claude -p hi --output-format json`
+в доверенном проекте после печати цены (~$0.0082 и 30–60 с по #19, фактическая цена
+может отличаться). Это сетевой запрос с настройками и хуками проекта. Замер включает
+baseline и оба вида кеша, обычный аудит выполняется локально.
+
+Старые заметки влияют на поиск и не входят в сумму токенов.
+`cleanup --apply` переносит в `memory/_archive/` обычные файлы `*.md` верхнего уровня
+с возрастом от 90 суток по mtime, кроме индекса и файлов, чьё имя буквально встречается
+в индексе. Проверьте кодированные ссылки и ссылки из других файлов вручную.
+Для отмены переместите файл обратно в `memory/`. При конфликте имён операция
+останавливается с кодом 2, ранее перенесённые файлы остаются в архиве.
+
 ## bin/merge-guard — защита от мержа PR без ревью
 
 Claude Code агент может смержить PR через `gh pr merge` без человеческого ревью, если
@@ -343,6 +386,7 @@ claude-tools/
 │   ├── hookctl              # управление хуками
 │   ├── merge-guard          # защита от мержа PR без ревью (branch protection)
 │   ├── permission-mode      # отключение auto-классификатора
+│   ├── context-audit        # стартовый контекст и память
 │   ├── permissions-audit    # аудит + чистка permissions.allow
 │   └── timeout-fix          # фикс бага timeout на macOS
 ├── permissions-audit.conf   # конфиг: опасные команды + scoped + deprecated-regex
