@@ -76,5 +76,10 @@ if printf '%s' "$CMD_NORM" | grep -Eq 'git branch -[Dd]( |$)'; then
   ask "git branch -D/-d: удаление локальной ветки. Если в ней есть незапушенные коммиты — можно потерять работу. Подтвердить?"
 fi
 
+# 6. gh pr merge с удалением ветки, в том числе без номера PR.
+if printf '%s' "$CMD_NORM" | grep -Eq '^gh pr merge( .+)? (--delete-branch|-d)(=true)?( |$)'; then
+  ask "gh pr merge --delete-branch: после слияния ветка будет удалена. GitHub может закрыть stacked PR, для которых эта ветка служит базой. Подтвердить?"
+fi
+
 # Ничего не матчит — пропустить тихо.
 exit 0
