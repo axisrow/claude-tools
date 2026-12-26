@@ -41,6 +41,52 @@ cmp "$work/orig" "$file.bak"
 
 file="$work/custom settings.json"
 export CLAUDE_SETTINGS="$file"
+# Явный режим CLI/SDK имеет приоритет над defaultMode.
+jq '.permissions.defaultMode="default" | del(.skipAutoPermissionPrompt)' "$work/orig" >"$file"
+cp "$file" "$work/before"
+expect 1 --startup auto
+grep -Fq 'Bash(gh pr merge:*)' "$work/out"
+grep -Fxq 'Проверка запуска: auto' "$work/out"
+cmp "$work/before" "$file"
+expect 0 --startup interactive --fix
+expect 0 --startup default
+test ! -e "$file.bak"
+expect 0 --fix --startup auto
+cmp "$work/before" "$file.bak"
+jq -e --slurpfile old "$work/before" '
+  . == ($old[0] | .autoMode.hard_deny = ["$defaults","Bash(gh pr merge:*)"])
+' "$file" >/dev/null
+expect 0 --startup auto
+
+file="$work/start.json"
+export CLAUDE_SETTINGS="$file"
+cp "$work/orig" "$file"
+expect 0 --startup default --fix
+grep -Fq "Сверка правил пропущена" "$work/out"
+expect 2 --startup
+expect 2 --startup typo --fix
+expect 2 --startup auto --startup default
+expect 2 --fix --fix
+cmp "$work/orig" "$file"
+# Встроенный auto только в подходящей интерактивной сессии.
+for filter in 'del(.skipAutoPermissionPrompt)' 'del(.skipAutoPermissionPrompt,.permissions.defaultMode)'; do
+  jq "$filter" "$work/orig" >"$file"
+  expect 0
+  expect 1 --startup interactive
+  grep -Fq "Bash(gh pr merge:*)" "$work/out"
+  expect 0 --startup default
+done
+jq '.permissions.disableAutoMode="disable"' "$work/orig" >"$file"
+expect 0 --startup auto --fix
+expect 0 --startup interactive --fix
+for filter in '.skipAutoPermissionPrompt="true"' '.permissions.defaultMode=false' '.permissions.disableAutoMode=true'; do
+  jq "$filter" "$work/orig" >"$file"
+  cp "$file" "$work/before"
+  expect 2 --startup auto --fix
+  cmp "$work/before" "$file"
+done
+test ! -e "$file.bak"
+
 for filter in 'del(.skipAutoPermissionPrompt)' '.skipAutoPermissionPrompt=false' \
               '.permissions.defaultMode="default"' '.permissions.disableAutoMode="disable"' \
               'del(.permissions.ask)' '.autoMode.hard_deny=["Bash(gh pr merge *)"]'; do

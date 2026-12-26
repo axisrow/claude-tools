@@ -235,9 +235,25 @@ bin/permission-doctor        # отчёт без записи, 1 при расх
 bin/permission-doctor --fix  # добавить копии недостающих правил, сохранив ask и оригинал в .bak
 ```
 
-Проверяется только `~/.claude/settings.json` (или `CLAUDE_SETTINGS`) при
-`permissions.defaultMode == "auto"`, `skipAutoPermissionPrompt == true` и отсутствии
-`permissions.disableAutoMode == "disable"`. Сравнение по строкам с учётом эквивалентности
+Утилита читает один пользовательский `~/.claude/settings.json` (или `CLAUDE_SETTINGS`).
+Без параметров она проверяет сочетание `permissions.defaultMode == "auto"` и
+`skipAutoPermissionPrompt == true` из #15. Для других [способов запуска](https://code.claude.com/docs/en/permission-modes)
+задайте сценарий вручную. Он моделирует запуск, не запускает Claude и не меняет режим.
+
+| Сценарий | Когда сверяются правила |
+| --- | --- |
+| `bin/permission-doctor --startup auto` | Явный `--permission-mode auto` в CLI или `permissionMode: "auto"` / `permission_mode="auto"` в SDK имеет приоритет над `defaultMode`. |
+| `bin/permission-doctor --startup default` | Явный ручной режим. Сверка пропускается даже при `defaultMode: "auto"`. |
+| `bin/permission-doctor --startup interactive` | Терминал со встроенным auto без флага режима. Сверка при отсутствующем `defaultMode` или значении `"auto"`. |
+
+Во всех сценариях `permissions.disableAutoMode: "disable"` исключает сверку и запись.
+Пропуск отмечается в отчёте (exit 0). Ошибка типа настройки или аргумента даёт exit 2.
+Для `--startup interactive` предполагается доступный встроенный auto (например, в подходящей
+интерактивной сессии Claude Code 2.1.283+). Версия, модель, серверные ограничения и другие
+файлы настроек не определяются. У `claude -p` и SDK без заданного режима встроенный режим
+ручной. Используйте `--startup default` для такого запуска.
+
+Сравнение по строкам с учётом эквивалентности
 `Bash(cmd:*)` и `Bash(cmd *)`. Описания на естественном языке не сопоставляются.
 При создании списка сохраняются встроенные правила через `$defaults`.
 Повторный запуск без расхождений не меняет файлы.
