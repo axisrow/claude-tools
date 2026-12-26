@@ -15,7 +15,8 @@ cmd=$(jq -er '
 # Простые аргументы без перенаправлений, подстановок, URL и цепочек.
 pattern='^[[:blank:]]*gh[[:blank:]]+pr[[:blank:]]+merge([[:blank:]]+[a-zA-Z0-9_.=/-]+)*[[:blank:]]*$'
 [[ $cmd =~ $pattern ]] || exit 0
-skip='[[:blank:]](-R[^[:blank:]]*|--repo(=[^[:blank:]]*)?|--auto(=[^[:blank:]]*)?|--disable-auto|--help|-h)([[:blank:]]|$)'
+# В группе коротких флагов перед R или h могут идти флаги без значения.
+skip='[[:blank:]](-[dmrs]*[Rh][^[:blank:]]*|--(repo|auto|disable-auto|help)(=[^[:blank:]]*)?)([[:blank:]]|$)'
 [[ $cmd =~ $skip ]] && exit 0
 
 cwd=$(jq -er '.cwd | strings | select(startswith("/"))' <<< "$input") || exit 0

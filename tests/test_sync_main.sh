@@ -50,6 +50,9 @@ git update-ref --no-deref "$ref" "$base"
 
 for cmd in 'gh pr view' 'echo gh pr merge' 'gh pr merge --auto' 'gh pr merge --help' \
            'gh pr merge 1 --auto=true' 'gh pr merge 1 --auto=false' \
+           'gh pr merge 1 --help=true' 'gh pr merge 1 --disable-auto=true' \
+           'gh pr merge 1 -sRother/repo' 'gh pr merge 1 -sR other/repo' \
+           'gh pr merge 1 -sh' 'gh pr merge 1 -h=true' \
            'gh pr merge 1 || true' 'gh pr merge -R other/repo 1' 'gh pr merge 1 &'; do
   quiet "$cmd"
 done
@@ -73,6 +76,9 @@ test -z "$(git tag)"
 test -z "$(git branch --list unrelated)"
 test "$(cat "$(git rev-parse --git-path FETCH_HEAD)")" = sentinel
 quiet 'gh pr merge 1'
+git update-ref "$ref" "$base"
+run_hook 'gh pr merge 1 -sd'
+test "$(git rev-parse origin/main)" = "$tip"
 git remote set-url origin "$tmp/missing"
 quiet 'gh pr merge 1'
 cd "$tmp/source"
