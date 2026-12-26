@@ -27,14 +27,23 @@ check_git() {
     stash|restore) ;;
     checkout|reset|clean)
       shift
-      for flag in "$@"; do
+      while (( $# )); do
+        flag=$1
+        shift
         case "$sub:$flag" in
           checkout:--|reset:--hard) match=1; break ;;
           *:--) break ;;
-          clean:--dry-run|clean:-[!-]*n*|clean:-n*) return 0 ;;
+          clean:--dry-run) return 0 ;;
+          clean:--exclude) shift || : ;;
           clean:--force) force=1 ;;
           clean:--*) ;;
           clean:-*)
+            # После -e остаток слова (или следующее слово) — шаблон исключения.
+            if [[ $flag == *e && ${flag#*e} == "" ]]; then
+              shift || :
+            fi
+            flag=${flag%%e*}
+            [[ $flag != *n* ]] || return 0
             [[ $flag != *f* ]] || force=1
             [[ $flag != *d* ]] || dirs=1 ;;
         esac
@@ -50,7 +59,19 @@ check_git() {
 }
 
 # Как в git-branch-guard, проверяем первое слово, без алиасов и обёрток.
-IFS=' ;|&<>' read -r -a words <<< "$norm"
-if [[ ${words[0]:-} == git ]]; then
+norm=${norm# }
+if [[ $norm == 'git '* ]]; then
+  # Собираем аргументы с кавычками и экранированными пробелами без eval.
+  word_re="^([^[:space:]<>&|;'\"\\\\]+|'[^']*'|\"[^\"]*\"|\\\\.)+"
+  rest=${norm#git }
+  words=(git)
+  while [[ $rest =~ $word_re ]]; do
+    token=${BASH_REMATCH[0]}
+    rest=${rest:${#token}}
+    rest=${rest# }
+    arg=${token//\"/}
+    arg=${arg//\'/}
+    words+=("${arg//\\/}")
+  done
   check_git "${words[@]:1}"
 fi

@@ -26,11 +26,17 @@ check() {
 for cmd in 'git stash' 'git   stash    push' $' \tgit\tstash pop' 'git stash list' \
   'git checkout -- file' 'git checkout HEAD -- file' 'git restore .' \
   'git reset --hard HEAD~' 'git clean -fd' 'git clean -xdf' 'git clean -f -d' \
+  'git -C "My Project" restore .' 'git -C "My Project" stash list' \
+  "git -C 'My Project' reset --hard" 'git -C My\ Project checkout -- file' \
+  'git clean -fd -enode_modules/' 'git clean -fdenode_modules/' \
+  'git clean -fd -e -n' 'git clean -fd --exclude -n' \
   'git -C sub stash drop' 'git stash; echo done'; do
   check 'git add -A && git commit -m wip' "$cmd"
 done
 for cmd in 'git status' 'git checkout main' 'git reset --soft' 'git clean -nd' \
   'git clean -nfd' 'git stashx' 'echo git stash' 'sudo git stash' 'g stash' \
+  'git -C "My Project" status' 'git clean -fd -enode_modules/ -n' \
+  'git clean -fdnecache/' 'git clean -efd' 'git clean -e -fd' \
   'git log --grep=stash' 'git reset -- --hard'; do
   check pass "$cmd"
 done
