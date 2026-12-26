@@ -22,7 +22,7 @@ check_git() {
     esac
     shift || return 0
   done
-  local sub=${1:-} flag force=0 dirs=0 match=0
+  local sub=${1:-} flag force=0 dirs=0 match=0 dry_run=0
   case "$sub" in
     stash|restore) ;;
     checkout|reset|clean)
@@ -33,23 +33,30 @@ check_git() {
         case "$sub:$flag" in
           checkout:--|reset:--hard) match=1; break ;;
           *:--) break ;;
-          clean:--dry-run) return 0 ;;
-          clean:--exclude) shift || : ;;
           clean:--force) force=1 ;;
-          clean:--*) ;;
+          clean:--*)
+            # Git принимает сокращения. У --exclude следующее слово — значение,
+            # а для dry-run важна последняя опция до границы --.
+            if [[ --exclude == "$flag"* ]]; then
+              shift || :
+            elif [[ --no-dry-run == "$flag"* && $flag == --no-d* ]]; then
+              dry_run=0
+            elif [[ --dry-run == "$flag"* ]]; then
+              dry_run=1
+            fi ;;
           clean:-*)
             # После -e остаток слова (или следующее слово) — шаблон исключения.
             if [[ $flag == *e && ${flag#*e} == "" ]]; then
               shift || :
             fi
             flag=${flag%%e*}
-            [[ $flag != *n* ]] || return 0
+            [[ $flag != *n* ]] || dry_run=1
             [[ $flag != *f* ]] || force=1
             [[ $flag != *d* ]] || dirs=1 ;;
         esac
       done
       if [[ $sub == clean ]]; then
-        (( force && dirs )) || return 0
+        (( force && dirs && !dry_run )) || return 0
       else
         (( match )) || return 0
       fi ;;
@@ -62,10 +69,11 @@ check_git() {
 norm=${norm# }
 if [[ $norm == 'git '* ]]; then
   # Собираем аргументы с кавычками и экранированными пробелами без eval.
-  word_re="^([^[:space:]<>&|;'\"\\\\]+|'[^']*'|\"[^\"]*\"|\\\\.)+"
+  word_re="^([^[:space:]<>&|;'\"\\\\]+|'[^']*'|\"([^\"\\\\]|\\\\.)*\"|\\\\.)+"
   rest=${norm#git }
   words=(git)
-  while [[ $rest =~ $word_re ]]; do
+  # Комментарий начинается только на границе слова вне кавычек.
+  while [[ $rest != '#'* && $rest =~ $word_re ]]; do
     token=${BASH_REMATCH[0]}
     rest=${rest:${#token}}
     rest=${rest# }
