@@ -380,3 +380,13 @@ jq '.hooks.SessionStart' ~/.claude/settings.json  # context-heal на месте
 
 В сессии Claude Code попробуй `git push origin --delete <ветка>` — должен всплыть диалог
 с причиной. `/hooks off git-branch-guard` — и команда проходит без вопроса.
+
+### danger-guard (экспериментальный, [#13](https://github.com/axisrow/claude-tools/issues/13))
+
+Хук PreToolUse для Bash спрашивает подтверждение перед `git stash` (включая list),
+`git checkout … -- путь`, `git restore`, `git reset --hard` и `git clean -fd`.
+Состояние репозитория не проверяет. Рассчитан на одиночные команды с явным
+первым словом, не раскрывает алиасы, обёртки и вложенные вызовы shell.
+Без jq пропускает команду. По умолчанию выключен. Проверка на моках —
+`bash tests/test_danger_guard.sh`. После ручной проверки включается через
+`hookctl enable danger-guard`, отключается через `hookctl disable danger-guard`.
