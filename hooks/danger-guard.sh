@@ -54,3 +54,95 @@ IFS=' ;|&<>' read -r -a words <<< "$norm"
 if [[ ${words[0]:-} == git ]]; then
   check_git "${words[@]:1}"
 fi
+
+scope_ask() {
+  ask "$1" "Команда ($1) может затронуть данные вне проекта или удалённый сервер. Продолжить?"
+}
+
+# Физические пути для существующих каталогов. Для новых файлов разбираем
+# компоненты сами, включая .., без зависимости от GNU realpath -m.
+check_path() {
+  local pattern=$1 path=$2 part resolved='' rest
+  if [[ -z $root ]]; then
+    [[ ${CLAUDE_PROJECT_DIR:-} == /* ]] || scope_ask "$pattern"
+    root=$(cd -P -- "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd -P) || scope_ask "$pattern"
+    cwd=$(jq -r '.cwd // empty' <<< "$input")
+    cwd=$(cd -P -- "${cwd:-$PWD}" 2>/dev/null && pwd -P) || scope_ask "$pattern"
+  fi
+  case "$path" in
+    '~'|'~/'*) [[ -n ${HOME:-} ]] || scope_ask "$pattern"
+               path="$HOME${path#\~}" ;;
+    '~'*) scope_ask "$pattern" ;;
+    /*) ;;
+    *) path="$cwd/$path" ;;
+  esac
+  # Раскрытия shell и симлинки считаем неоднозначными. Никогда не используем eval.
+  case "$path" in
+    *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) scope_ask "$pattern" ;;
+  esac
+  rest=$path/
+  while [[ -n $rest ]]; do
+    part=${rest%%/*}
+    rest=${rest#*/}
+    case "$part" in
+      ''|.) ;;
+      ..) resolved=${resolved%/*} ;;
+      *) resolved="$resolved/$part"
+         [[ ! -L $resolved ]] || scope_ask "$pattern" ;;
+    esac
+  done
+  [[ $root == / || $resolved == "$root" || $resolved == "$root/"* ]] || scope_ask "$pattern"
+}
+
+# Разбираем простую команду без подстановок. Сохраняем пробелы в путях.
+# Перенаправление проверяем независимо от имени программы.
+first= options=1
+root=
+word_re="^([^[:space:]<>&|;'\"\\\\]+|'[^']*'|\"[^\"]*\"|\\\\.)+"
+redirect_re='^([0-9]*|&)>>?\|?'
+fd_re='^&([0-9]+|-)'
+redirect=0
+while [[ -n $cmd ]]; do
+  if [[ $cmd =~ ^[[:blank:]]+ ]]; then
+    token=${BASH_REMATCH[0]}
+  elif [[ $cmd =~ $redirect_re ]]; then
+    token=${BASH_REMATCH[0]}
+    redirect=1
+  elif (( redirect )) && [[ $cmd =~ $fd_re ]]; then
+    token=${BASH_REMATCH[0]}
+    redirect=0
+  elif [[ $cmd =~ $word_re ]]; then
+    token=${BASH_REMATCH[0]}
+    arg=${token//\"/}
+    arg=${arg//\'/}
+    arg=${arg//\\/}
+    if (( redirect )); then
+      check_path redirect "$arg"
+      redirect=0
+    elif [[ -z $first ]]; then
+      first=$arg
+      case "$first" in ssh|scp|dokku) scope_ask "$first" ;; esac
+    elif [[ $first == docker ]]; then
+      case "$arg" in -H*|--host|--host=*) scope_ask docker ;; esac
+    elif [[ $first == dd ]]; then
+      [[ $arg != of=* ]] || check_path dd "${arg#of=}"
+    elif [[ $first =~ ^(rm|mv|chmod|chown)$ ]]; then
+      if (( options )) && [[ $arg == -* ]]; then
+        case "$arg" in
+          --) options=0 ;;
+          --target-directory=*) check_path "$first" "${arg#*=}" ;;
+          -t?*) check_path "$first" "${arg#-t}" ;;
+        esac
+      else
+        check_path "$first" "$arg"
+      fi
+    fi
+  elif [[ $cmd == '<'* ]]; then
+    token='<'
+  else
+    # Не интерпретируем вторую команду и сложные конструкции.
+    break
+  fi
+  cmd=${cmd:${#token}}
+done
+if (( redirect )); then scope_ask redirect; fi

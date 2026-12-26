@@ -4,6 +4,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 hook="$repo/hooks/danger-guard.sh"
 sandbox=$(mktemp -d)
+sandbox=$(cd "$sandbox" && pwd -P)
 trap 'rm -rf "$sandbox"' EXIT
 export HOME="$sandbox/home" CLAUDE_PROJECT_DIR="$sandbox/project"
 mkdir -p "$HOME" "$CLAUDE_PROJECT_DIR/sub"
@@ -40,3 +41,25 @@ jq -e '[.hooks[] | select(.id=="danger-guard")] | length==1 and
   (.[0] | .event=="PreToolUse" and .matcher=="Bash" and .enabled==false and
    .command=="hooks/danger-guard.sh")' "$repo/registry.json" >/dev/null
 echo 'OK: git'
+
+ln -s "$HOME" link
+for cmd in 'rm -rf ../files' 'rm -r -f sub/../../out' 'mv file ~/out' \
+  'mv ../src file' 'mv -t../target file' 'chmod 777 "../a b"' 'chown u /etc/f' \
+  'dd if=input of=../out' 'printf x>../out' 'echo hi >> ~/log' 'pwd 2>link/file' \
+  'rm -rf -- "$HOME/out"' "mv file ${CLAUDE_PROJECT_DIR}-other/out" \
+  'ssh server status' 'scp file host:path' 'dokku apps:list' 'docker -H tcp://host ps' \
+  'docker --host=ssh://host ps' 'docker -Htcp://host ps'; do
+  check 'проекта' "$cmd"
+done
+for cmd in 'rm -rf sub/../cache' 'mv a "sub/file name"' 'chmod 600 f' 'chown u sub' \
+  'dd if=/dev/zero of=sub/f' 'echo x>sub/file' 'echo "x > /etc/file"' \
+  'echo ok 2>&1' 'docker ps' 'echo ssh test' 'sudo rm -rf /other' \
+  "rm -rf '$CLAUDE_PROJECT_DIR/sub/f'"; do
+  check pass "$cmd"
+done
+cd sub
+check pass 'mv f ../f'
+check 'проекта' 'mv f ../../f'
+cd ..
+CLAUDE_PROJECT_DIR='' check 'проекта' 'rm -rf data'
+echo 'OK: scope'
