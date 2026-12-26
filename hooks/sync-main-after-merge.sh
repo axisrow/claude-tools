@@ -15,13 +15,15 @@ cmd=$(jq -er '
 # Простые аргументы без перенаправлений, подстановок, URL и цепочек.
 pattern='^[[:blank:]]*gh[[:blank:]]+pr[[:blank:]]+merge([[:blank:]]+[a-zA-Z0-9_.=/-]+)*[[:blank:]]*$'
 [[ $cmd =~ $pattern ]] || exit 0
-skip='[[:blank:]](-R[^[:blank:]]*|--repo(=[^[:blank:]]*)?|--auto|--disable-auto|--help|-h)([[:blank:]]|$)'
+skip='[[:blank:]](-R[^[:blank:]]*|--repo(=[^[:blank:]]*)?|--auto(=[^[:blank:]]*)?|--disable-auto|--help|-h)([[:blank:]]|$)'
 [[ $cmd =~ $skip ]] && exit 0
 
 cwd=$(jq -er '.cwd | strings | select(startswith("/"))' <<< "$input") || exit 0
 cd -- "$cwd" || exit 0
 git remote get-url origin >/dev/null || exit 0
 ref=refs/remotes/origin/main
+# fetch разыменует символическую ссылку и может сдвинуть чужую ветку.
+git symbolic-ref --quiet "$ref" >/dev/null && exit 0
 before=$(git rev-parse --verify "$ref")
 # Не применяем пользовательские refspec, не пишем FETCH_HEAD других операций.
 GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags --no-prune --no-recurse-submodules \

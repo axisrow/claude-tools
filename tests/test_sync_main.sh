@@ -20,7 +20,9 @@ git -C "$tmp/local" worktree add -q -b worker "$tmp/worker"
 echo local > "$tmp/local/file"
 echo worker > "$tmp/worker/file"
 git -C "$tmp/worker" add file
-git commit --allow-empty -qm merged
+echo merged > tracked
+git add tracked
+git commit -qm merged
 tip=$(git rev-parse HEAD)
 git tag unrelated
 cd "$tmp/worker"
@@ -36,7 +38,18 @@ quiet() {
   run_hook "$@"
   test ! -s "$tmp/out"
 }
+# Символьный origin/main не должен сдвинуть HEAD соседнего worktree.
+ref=refs/remotes/origin/main
+git symbolic-ref "$ref" refs/heads/main
+run_hook 'gh pr merge 1'
+test "$(git -C ../local rev-parse HEAD)" = "$base"
+git -C ../local diff --cached --quiet
+test "$(git symbolic-ref "$ref")" = refs/heads/main
+test ! -s "$tmp/out"
+git update-ref --no-deref "$ref" "$base"
+
 for cmd in 'gh pr view' 'echo gh pr merge' 'gh pr merge --auto' 'gh pr merge --help' \
+           'gh pr merge 1 --auto=true' 'gh pr merge 1 --auto=false' \
            'gh pr merge 1 || true' 'gh pr merge -R other/repo 1' 'gh pr merge 1 &'; do
   quiet "$cmd"
 done
