@@ -106,4 +106,18 @@ has 'small/CLAUDE.md'
 [[ $(grep -c 'Итого' out) == 2 ]]
 if grep -Fq "$p/CLAUDE.md" out; then exit 1; fi
 check 2 audit --project "$p"
+# По отдельности файлы ниже порога. Вместе превышают его без крупных строк и секций.
+mkdir budget
+budget_memory="$CLAUDE_CONFIG_DIR/projects/$(echo "$PWD/budget" | sed 's/[^a-zA-Z0-9]/-/g')/memory"
+mkdir -p "$budget_memory"
+jq -nr 'range(1;5) | "# A", (. as $i | range(4) | "x" * (600 + $i * 50))' >budget/CLAUDE.md
+check 0 audit --project budget
+if grep -q 'секция' out; then exit 1; fi
+jq -nr 'range(1;4) | "# B", (. as $i | range(4) | "y" * (600 + $i * 100))' >"$budget_memory/MEMORY.md"
+check 1 audit --project budget
+has 'порог 8000'
+has 'MEMORY.md: секция 11 — 3603 Б'
+has 'CLAUDE.md: секция 16 — 3203 Б'
+has 'MEMORY.md: секция 6 — 3203 Б'
+[[ $(grep -c 'секция' out) == 3 ]]
 echo 'context-audit OK'

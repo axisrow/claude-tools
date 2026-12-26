@@ -44,9 +44,9 @@ status=0
 
 # Выводим только номера и размеры, без содержимого инструкций.
 measure() {
-  local file=$1 report tokens
+  local file=$1 report tokens item
   [[ -f $file && ! -L $file ]] || die "ожидался обычный файл $file"
-  report=$(jq -Rs -r '
+  report=$(jq -Rs -cr --arg file "${file##*/}" '
     (length) as $chars |
     (explode | map(select(. >= 1024 and . <= 1279)) | length) as $cyr |
     (utf8bytelength / (2.5 + 1.7 * $cyr / ([$chars,1]|max)) | round),
@@ -56,15 +56,20 @@ measure() {
       (reduce .[] as $l ([{n:1,size:0}];
         if $l.heading then . += [{n:$l.n,size:0}] else . end |
         .[-1].size += $l.size)
-       | sort_by(-.size)[:3][] | select(.size >= 5000) | "  секция \(.n) — \(.size) Б"))
+       | sort_by(-.size)[:3][] | select(.size > 0) |
+         if .size >= 5000 then "  секция \(.n) — \(.size) Б"
+         else . + {file:$file} end))
   ' < "$file") || die "не удалось прочитать $file"
   tokens=${report%%$'\n'*}
   total=$((total + tokens))
   echo "  $file ≈ $tokens токенов"
-  if [[ $tokens != "$report" ]]; then
-    echo "${report#*$'\n'}"
-    plan=1
-  fi
+  # Небольшие секции оставляем в JSON до расчёта общего бюджета проекта.
+  while IFS= read -r item; do
+    case $item in
+      "{"*) candidates+="$item"$'\n' ;;
+      "  "*) echo "$item"; plan=1 ;;
+    esac
+  done <<< "$report"
 }
 
 notes() {
@@ -108,7 +113,7 @@ run_probe() {
 }
 
 project() {
-  local path=$1 key memory total=0 plan=0
+  local path=$1 key memory total=0 plan=0 candidates=
   echo "$path"
   key=$(jq -nr --arg p "$path" '$p|gsub("[^a-zA-Z0-9]";"-")') || die 'ошибка пути'
   memory="$config/projects/$key/memory"
@@ -127,7 +132,13 @@ project() {
     return 0
   fi
   echo "  Итого ≈ $total токенов/сессию (±20%)"
-  if (( total >= 8000 )); then echo "  Превышен порог 8000 токенов (с запасом 20%)."; fi
+  if (( total >= 8000 )); then
+    echo "  Превышен порог 8000 токенов (с запасом 20%)."
+    if (( ! plan )); then
+      jq -sr 'sort_by(-.size)[:3][] | "  \(.file): секция \(.n) — \(.size) Б"' \
+        <<< "$candidates" || die 'ошибка выбора секций'
+    fi
+  fi
   if (( total >= 8000 || plan )); then
     status=1
     echo '  Редко нужные детали вынесите в docs/. @file загружается сразу.'
