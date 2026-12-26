@@ -32,6 +32,9 @@ def instructions(root, limit):
             if path.is_symlink() or not path.is_file():
                 continue
             data = path.read_bytes()
+            # Даже пустой override исключает AGENTS.md и не расходует бюджет.
+            if name == 'AGENTS.override.md' and not data.decode('utf8', 'replace').strip():
+                break
             if not data.strip():
                 continue
             visible = len(data) if name == 'CLAUDE.md' else min(remaining, len(data))

@@ -52,6 +52,19 @@ class Scan(unittest.TestCase):
         (child / '.git').mkdir()
         self.assertEqual(self.scan()['files'][1]['lost_bytes'], 0)
 
+    def test_blank_override_shadows_agents_without_spending_budget(self):
+        (self.projects / '.git').mkdir()
+        (self.projects / 'AGENTS.md').write_bytes(b'X' * 38463)
+        sub = self.projects / 'sub'
+        sub.mkdir()
+        (sub / 'AGENTS.md').write_bytes(b'Y' * 1000)
+        self.assertEqual([row['lost_bytes'] for row in self.scan()['files']], [5695, 1000])
+        for blank in ('', ' \t\n', '\u3000'):
+            with self.subTest(blank=blank):
+                (self.projects / 'AGENTS.override.md').write_text(blank)
+                self.assertEqual(self.scan('--limit', '1000')['files'], [
+                    dict(path='sub/AGENTS.md', bytes=1000, lost_bytes=0, estimated_tokens=250)])
+
     def test_rollouts(self):
         logs = self.root / 'logs'
         logs.mkdir()
