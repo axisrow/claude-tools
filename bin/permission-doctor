@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# claude-tools#15 — проверка дублирования ask в hard_deny для старых версий.
+set -euo pipefail
+
+die() { echo "permission-doctor: $*" >&2; exit 2; }
+usage="Использование: permission-doctor [--startup auto|default|interactive] [--fix]
+Без --startup проверяется сочетание defaultMode=auto и skipAutoPermissionPrompt=true.
+auto/default — режим запуска CLI или SDK, interactive — встроенный auto с учётом defaultMode.
+По умолчанию только отчёт. --fix дополняет hard_deny и сохраняет .bak."
+startup=""
+fix=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --startup)
+      [ -z "$startup" ] || die "$usage"
+      case "${2:-}" in
+        auto|default|interactive) startup="$2"; shift ;;
+        *) die "$usage" ;;
+      esac ;;
+    --fix) [ "$fix" = 0 ] || die "$usage"; fix=1 ;;
+    -h|--help) echo "$usage"; exit 0 ;;
+    *) die "$usage" ;;
+  esac
+  shift
+done
+file="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+[ -f "$file" ] || die "нет файла $file"
+command -v jq >/dev/null || die "нужен jq"
+
+# Обрабатываем один снимок. Сравнение текстовое, с учётом Bash(cmd:*) = Bash(cmd *).
+snapshot() { jq -cs 'if length == 1 then .[0] else error("settings") end' "$1" 2>/dev/null; }
+settings="$(snapshot "$file")" || die "ошибка чтения JSON $file"
+missing="$(jq -c --arg startup "$startup" '
+  def optional_type($name; $expected_type): (has($name) | not) or (.[$name] | type == $expected_type);
+  def auto_start:
+    if .permissions.disableAutoMode == "disable" then false
+    elif $startup == "interactive" then (.permissions.defaultMode // "auto") == "auto"
+    elif $startup != "" then $startup == "auto"
+    else .permissions.defaultMode == "auto" and .skipAutoPermissionPrompt == true end;
+  def strings: type == "array" and all(.[]; type == "string" and length > 0);
+  def valid_list($name): type == "object" and ((has($name) | not) or (.[$name] | strings));
+  def key:
+    if startswith("Bash(") and endswith(":*)") then .[:-3] + " *)" else . end;
+  if type != "object" then error("settings") else . end
+  | if (has("permissions") and (.permissions |
+          valid_list("ask") and optional_type("defaultMode"; "string")
+          and optional_type("disableAutoMode"; "string") | not))
+       or (optional_type("skipAutoPermissionPrompt"; "boolean") | not)
+       or (has("autoMode") and (.autoMode | valid_list("hard_deny") | not))
+    then error("schema") else . end
+  | if auto_start
+    then (.autoMode.hard_deny // [] | map(key)) as $known
+      | reduce .permissions.ask[]? as $rule ([];
+          ($rule | key) as $k
+          | if (($known + map(key)) | index($k)) == null then . + [$rule] else . end)
+    else null end
+' <<<"$settings" 2>/dev/null)" || die "неверный JSON или структура настроек в $file"
+
+echo "Проверка запуска: ${startup:-settings.json}"
+if [ "$missing" = null ]; then
+  echo "Условия запуска auto не выполнены. Сверка правил пропущена."
+  exit 0
+fi
+if [ "$missing" = '[]' ]; then
+  echo "Пропусков по критериям #15 нет."
+  exit 0
+fi
+echo "В autoMode.hard_deny нет следующих permissions.ask (это не доказывает обход):"
+jq -c '.[]' <<<"$missing"
+[ "$fix" = 1 ] || exit 1
+
+# Как atomic_jq_edit в permissions-audit, но оба временных файла рядом с оригиналом.
+[ ! -L "$file" ] && [ ! -L "$file.bak" ] && [ ! -d "$file.bak" ] || die "ссылка или каталог вместо файла"
+tmp="$(mktemp "$file.tmp.XXXXXX")" || die "ошибка mktemp"
+backup=""
+trap 'rm -f "$tmp" "${backup:-}"' EXIT
+backup="$(mktemp "$file.bak.XXXXXX")" || die "ошибка mktemp"
+# Оба JSON передаём через stdin, чтобы не зависеть от лимита размера аргумента.
+printf '%s\n' "$settings" "$missing" | jq -e '
+  input as $add
+  | .autoMode.hard_deny = ((.autoMode.hard_deny // ["$defaults"]) + $add)
+' >"$tmp" || die "ошибка jq"
+cp "$file" "$backup" || die "не удалось создать копию"
+[ "$(snapshot "$backup")" = "$settings" ] || die "настройки изменились, повторите проверку"
+mv -f "$backup" "$file.bak" || die "ошибка записи .bak"
+mv -f "$tmp" "$file" || die "ошибка замены $file"
+echo "Правила добавлены в hard_deny. Копия: $file.bak"

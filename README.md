@@ -21,6 +21,7 @@ CLAUDE.md не лечат — агент их игнорирует. Лечит *
   Безопасная atomic-правка `settings.json`. См. ниже.
 - **`bin/permissions-audit`** — аудит + чистка `permissions.allow`: детектит слишком широкие
   паттерны (`Bash(git:*)`/`Bash(*)`) и секреты в `env`, чистит deprecated/compound мусор. См. ниже.
+- **`bin/permission-doctor`** — сверка `permissions.ask` с `autoMode.hard_deny` для старых версий.
 - **`bin/merge-guard`** — массовое включение/отключение branch protection (require reviews) на
   всех личных GitHub-репо. Запрет мерджа без ревью на стороне GitHub. См. ниже.
 - **`registry.json`** — источник правды для своих хуков.
@@ -219,6 +220,44 @@ bin/permissions-audit cleanup    # удалить deprecated/compound + деду
 Тесты: `bash tests/test_permissions_audit.sh` (22 кейса: audit/cleanup, изоляция через `CLAUDE_SETTINGS`).
 
 
+## bin/permission-doctor — проверка настроек из [#15](https://github.com/axisrow/claude-tools/issues/15)
+
+В старых версиях сообщали об обходе `ask` в auto-режиме
+([upstream #88604](https://github.com/anthropics/claude-code/issues/88604)).
+По [актуальной документации](https://code.claude.com/docs/en/auto-mode-config)
+совпавшее правило вроде `Bash(gh pr merge *)` по умолчанию вызывает запрос до классификатора.
+Отчёт показывает лишь расхождение списков. Для обычного подтверждения в современных версиях
+дублирование не требуется. `hard_deny` задаёт инструкции классификатору на запрет действия,
+а строгий запрет до классификатора задаётся через `permissions.deny`.
+
+```bash
+bin/permission-doctor        # отчёт без записи, 1 при расхождении, 0 иначе, 2 при ошибке
+bin/permission-doctor --fix  # добавить копии недостающих правил, сохранив ask и оригинал в .bak
+```
+
+Утилита читает один пользовательский `~/.claude/settings.json` (или `CLAUDE_SETTINGS`).
+Без параметров она проверяет сочетание `permissions.defaultMode == "auto"` и
+`skipAutoPermissionPrompt == true` из #15. Для других [способов запуска](https://code.claude.com/docs/en/permission-modes)
+задайте сценарий вручную. Он моделирует запуск, не запускает Claude и не меняет режим.
+
+| Сценарий | Когда сверяются правила |
+| --- | --- |
+| `bin/permission-doctor --startup auto` | Явный `--permission-mode auto` в CLI или `permissionMode: "auto"` / `permission_mode="auto"` в SDK имеет приоритет над `defaultMode`. |
+| `bin/permission-doctor --startup default` | Явный ручной режим. Сверка пропускается даже при `defaultMode: "auto"`. |
+| `bin/permission-doctor --startup interactive` | Терминал со встроенным auto без флага режима. Сверка при отсутствующем `defaultMode` или значении `"auto"`. |
+
+Во всех сценариях `permissions.disableAutoMode: "disable"` исключает сверку и запись.
+Пропуск отмечается в отчёте (exit 0). Ошибка типа настройки или аргумента даёт exit 2.
+Для `--startup interactive` предполагается доступный встроенный auto (например, в подходящей
+интерактивной сессии Claude Code 2.1.283+). Версия, модель, серверные ограничения и другие
+файлы настроек не определяются. У `claude -p` и SDK без заданного режима встроенный режим
+ручной. Используйте `--startup default` для такого запуска.
+
+Сравнение по строкам с учётом эквивалентности
+`Bash(cmd:*)` и `Bash(cmd *)`. Описания на естественном языке не сопоставляются.
+При создании списка сохраняются встроенные правила через `$defaults`.
+Повторный запуск без расхождений не меняет файлы.
+
 ## bin/merge-guard — защита от мержа PR без ревью
 
 Claude Code агент может смержить PR через `gh pr merge` без человеческого ревью, если
@@ -343,6 +382,7 @@ claude-tools/
 │   ├── hookctl              # управление хуками
 │   ├── merge-guard          # защита от мержа PR без ревью (branch protection)
 │   ├── permission-mode      # отключение auto-классификатора
+│   ├── permission-doctor    # сверка ask с hard_deny
 │   ├── permissions-audit    # аудит + чистка permissions.allow
 │   └── timeout-fix          # фикс бага timeout на macOS
 ├── permissions-audit.conf   # конфиг: опасные команды + scoped + deprecated-regex
