@@ -5,6 +5,8 @@ log="$HOME/.claude/logs/danger-guard.jsonl"
 [[ -f $log && ! -L $log ]] || exit 0
 jq -Rn -r '
   reduce (inputs | fromjson? | objects | select(.hookId=="danger-guard")
+    | select(.decision=="ask" or .decision=="deny")
+    | select((.pattern | type)=="string" and .pattern!="")
     | [.decision,.pattern] | @tsv) as $key ({}; .[$key] += 1)
   | to_entries | sort_by(-.value,.key)[] | "\(.value)\t\(.key)"
 ' "$log"

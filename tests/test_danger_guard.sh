@@ -78,7 +78,14 @@ jq -se 'length==3 and all(.[]; .hookId=="danger-guard" and
 [[ $(wc -l < "$log") -eq 3 ]]
 [[ $(ls -l "$log" | cut -c1-10) == -rw------- ]]
 echo 'broken' >> "$log"
-[[ $("$stats") == $'2\task\tgit stash\n1\task\tssh' ]]
+cat >> "$log" <<'JSONL'
+{"hookId":"danger-guard","decision":"ask","pattern":{}}
+{"hookId":"danger-guard","decision":"ask"}
+{"hookId":"danger-guard","decision":"ask","pattern":""}
+{"hookId":"danger-guard","decision":"pass","pattern":"ssh"}
+{"hookId":"danger-guard","decision":"deny","pattern":"ssh"}
+JSONL
+[[ $("$stats") == $'2\task\tgit stash\n1\task\tssh\n1\tdeny\tssh' ]]
 HOME="$sandbox/missing" "$stats"
 mkdir -p "$sandbox/blocked"
 touch "$sandbox/blocked/.claude"
