@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# claude-tools#19 — локальный аудит, без вызова модели по умолчанию.
+set -uo pipefail
+unset CDPATH
+die() { echo "context-audit: $*" >&2; exit 2; }
+usage() {
+  cat <<'HELP'
+context-audit audit [--project DIR [--probe] | --fleet ROOT]
+context-audit cleanup --project DIR [--apply]
+По умолчанию audit текущего каталога. --probe запускает платный claude -p.
+cleanup показывает план, --apply архивирует заметки старше 90 дней.
+HELP
+}
+
+mode=audit
+case ${1:-} in
+  audit|cleanup) mode=$1; shift ;;
+  -h|--help) usage; exit 0 ;;
+esac
+scope= dir=. probe=0 apply=0
+while (( $# )); do
+  case $1 in
+    --fleet|--project)
+      [[ -z $scope && -n ${2:-} && $2 != --* ]] || die 'укажите один каталог'
+      scope=$1; dir=$2; shift ;;
+    --probe) probe=1 ;;
+    --apply) apply=1 ;;
+    *) die "неизвестный аргумент $1" ;;
+  esac
+  shift
+done
+if [[ $mode == cleanup ]]; then
+  [[ $scope == --project && $probe == 0 ]] || die 'cleanup требует --project и исключает --probe'
+else
+  (( ! apply )) || die '--apply только для cleanup'
+  [[ $probe == 0 || $scope == --project ]] || die '--probe требует --project'
+fi
+command -v jq >/dev/null || die 'нужен jq'
+# Маркер защищает завершающие переводы строки пути от удаления в $(...).
+dir=$(cd -P -- "$dir" && printf '%s.' "$PWD") || die 'каталог недоступен'
+dir=${dir%.}
+config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+status=0
+
+# Выводим только номера и размеры, без содержимого инструкций.
+measure() {
+  local file=$1 report tokens item
+  [[ -f $file && ! -L $file ]] || die "ожидался обычный файл $file"
+  report=$(jq -Rs -cr --arg file "${file##*/}" '
+    (length) as $chars |
+    (explode | map(select(. >= 1024 and . <= 1279)) | length) as $cyr |
+    (utf8bytelength / (2.5 + 1.7 * $cyr / ([$chars,1]|max)) | round),
+    (gsub("\r\n"; "\n") | split("\n") | to_entries |
+      map({n:(.key+1), size:(.value|utf8bytelength), heading:(.value|test("^#{1,6}\\s"))}) |
+      (sort_by(-.size)[:3][] | select(.size >= 1000) | "  строка \(.n) — \(.size) Б"),
+      (reduce .[] as $l ([{n:1,size:0}];
+        if $l.heading then . += [{n:$l.n,size:0}] else . end |
+        .[-1].size += $l.size)
+       | sort_by(-.size)[:3][] | select(.size > 0) |
+         if .size >= 5000 then "  секция \(.n) — \(.size) Б"
+         else . + {file:$file} end))
+  ' < "$file") || die "не удалось прочитать $file"
+  tokens=${report%%$'\n'*}
+  total=$((total + tokens))
+  echo "  $file ≈ $tokens токенов"
+  # Небольшие секции оставляем в JSON до расчёта общего бюджета проекта.
+  while IFS= read -r item; do
+    case $item in
+      "{"*) candidates+="$item"$'\n' ;;
+      "  "*) echo "$item"; plan=1 ;;
+    esac
+  done <<< "$report"
+}
+
+notes() {
+  local memory=$1 index=$1/MEMORY.md archive=$1/_archive file name rc
+  [[ -d $memory && -r $memory && -x $memory ]] || die "недоступен $memory"
+  if [[ -e $index || -L $index ]]; then
+    [[ -f $index && ! -L $index && -r $index ]] || die "небезопасный индекс $index"
+    if [[ $mode == audit ]]; then measure "$index"; fi
+  fi
+  # Только обычные .md верхнего уровня. Пустая запись подтверждает успех find.
+  while IFS= read -r -d '' file; do
+    [[ -n $file ]] || return 0
+    name=${file##*/}
+    if [[ -f $index ]]; then
+      grep -Fq -- "$name" "$index" && continue
+      rc=$?
+      (( rc == 1 )) || die "ошибка чтения $index"
+    fi
+    echo "  Старая заметка (риск размытия поиска): $file → $archive/"
+    if (( apply )); then
+      [[ ! -L $archive ]] || die "симлинк $archive"
+      mkdir -p "$archive" || die "не удалось создать $archive"
+      [[ ! -e $archive/$name && ! -L $archive/$name ]] || die "уже существует $archive/$name"
+      mv -n "$file" "$archive/$name" && [[ ! -e $file ]] || die "ошибка переноса $file"
+    elif [[ $mode == audit ]]; then
+      status=1
+    fi
+  done < <(find "$memory" -maxdepth 1 -type f -name '*.md' ! -iname MEMORY.md -mtime +89 -print0 && printf '\0')
+  die "ошибка обхода $memory"
+}
+
+run_probe() {
+  local measured
+  echo 'Платный запуск Claude Code (~$0.0082, 30–60 с)' >&2
+  measured=$(cd "$1" && claude -p hi --output-format json </dev/null | jq -es '
+    select(length == 1) | .[0] | select(.type == "result" and .is_error != true) |
+    .usage | [.input_tokens, .cache_creation_input_tokens, .cache_read_input_tokens] |
+    select(all(.[]; type == "number" and . >= 0)) | add
+  ') || die 'ошибка запуска или ответа claude'
+  echo "  Замер всего входа с baseline: $measured токенов"
+}
+
+project() {
+  local path=$1 key memory total=0 plan=0 candidates=
+  echo "$path"
+  key=$(jq -nr --arg p "$path" '$p|gsub("[^a-zA-Z0-9]";"-")') || die 'ошибка пути'
+  memory="$config/projects/$key/memory"
+  if [[ $mode == audit && ( -e $path/CLAUDE.md || -L $path/CLAUDE.md ) &&
+        ! ( $scope == --fleet && -L $path/CLAUDE.md ) ]]; then
+    measure "$path/CLAUDE.md"
+  fi
+  [[ ! -L $config/projects && ! -L $config/projects/$key && ! -L $memory ]] || die "симлинк на пути к $memory"
+  if [[ -e $memory ]]; then
+    notes "$memory"
+  elif [[ $mode == cleanup ]]; then
+    echo "  Нет памяти в $memory"
+  fi
+  if [[ $mode == cleanup ]]; then
+    if (( ! apply )); then echo 'Только план. Для переноса добавьте --apply.'; fi
+    return 0
+  fi
+  echo "  Итого ≈ $total токенов/сессию (±20%)"
+  if (( total >= 8000 )); then
+    echo "  Превышен порог 8000 токенов (с запасом 20%)."
+    if (( ! plan )); then
+      jq -sr 'sort_by(-.size)[:3][] | "  \(.file): секция \(.n) — \(.size) Б"' \
+        <<< "$candidates" || die 'ошибка выбора секций'
+    fi
+  fi
+  if (( total >= 8000 || plan )); then
+    status=1
+    echo '  Редко нужные детали вынесите в docs/. @file загружается сразу.'
+    echo '  Ссылка: «Перед работой с модулем сначала прочитай [детали](docs/details.md), не отвечай по памяти».'
+    echo '  Чтение по запросу увеличит стоимость этого запроса.'
+  fi
+  if (( probe )); then run_probe "$path"; fi
+}
+
+if [[ $scope == --fleet ]]; then
+  complete=0
+  while IFS= read -r -d '' marker; do
+    if [[ -z $marker ]]; then complete=1; break; fi
+    path=${marker%/*}
+    if [[ ${marker##*/} == CLAUDE.md && -e $path/.git && ! -L $path/.git ]]; then continue; fi
+    project "${path:-/}"
+  done < <(find "$dir" \( -name node_modules -type d -prune \) -o \
+    \( -name .git ! -type l -prune -print0 \) -o \
+    \( -name CLAUDE.md -type f -print0 \) && printf '\0')
+  (( complete )) || die "ошибка обхода $dir"
+else
+  project "$dir"
+fi
+exit "$status"
