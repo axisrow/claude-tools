@@ -25,6 +25,7 @@ CMD="$(jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 # Нормализуем: сжимаем повторы пробелов/табов, чтобы паттерны сработали на
 # командах вроде "git  push   origin --force".
 CMD_NORM="$(printf '%s' "$CMD" | tr -s ' \t' ' ')"
+CMD_NORM="${CMD_NORM# }"
 # Первое слово — чтобы отличить алиас/обёртку от настоящего git/gh.
 FIRST="${CMD_NORM%% *}"
 if [[ "${FIRST//$'\\\n'/}" == gh ]]; then FIRST=gh; fi
