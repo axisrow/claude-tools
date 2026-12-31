@@ -50,7 +50,7 @@ measure() {
     (length) as $chars |
     (explode | map(select(. >= 1024 and . <= 1279)) | length) as $cyr |
     (utf8bytelength / (2.5 + 1.7 * $cyr / ([$chars,1]|max)) | round),
-    (split("\n") | to_entries |
+    (gsub("\r\n"; "\n") | split("\n") | to_entries |
       map({n:(.key+1), size:(.value|utf8bytelength), heading:(.value|test("^#{1,6}\\s"))}) |
       (sort_by(-.size)[:3][] | select(.size >= 1000) | "  строка \(.n) — \(.size) Б"),
       (reduce .[] as $l ([{n:1,size:0}];

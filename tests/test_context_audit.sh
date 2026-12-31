@@ -120,4 +120,13 @@ has 'MEMORY.md: секция 11 — 3603 Б'
 has 'CLAUDE.md: секция 16 — 3203 Б'
 has 'MEMORY.md: секция 6 — 3203 Б'
 [[ $(grep -c 'секция' out) == 3 ]]
+# CRLF не входит в размеры строк и секций, но входит в оценку токенов.
+mkdir crlf
+printf '%0999d\r\n' 1 2 3 4 5 >crlf/CLAUDE.md
+check 0 audit --project crlf
+has 'Итого ≈ 2002 токенов'
+printf '%01000d\r\n' 6 >>crlf/CLAUDE.md
+check 1 audit --project crlf
+has 'строка 6 — 1000 Б'
+has 'секция 1 — 5995 Б'
 echo 'context-audit OK'
