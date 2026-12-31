@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Аудит инструкций и первого входа Codex. См. docs/codex-startup-context.md."""
+import argparse
+import json
+import os
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+def fail(error):
+    raise error
+
+
+def directories(root):
+    for folder, children, _ in os.walk(root, onerror=fail):
+        children[:] = sorted(name for name in children if name != '.git')
+        yield Path(folder)
+
+
+def estimate(chars):
+    return (chars + 3) // 4
+
+
+def instructions(root, limit):
+    rows = []
+    budgets = {}
+    for folder in directories(root):
+        remaining = limit if (folder / '.git').exists() else budgets.get(folder.parent, limit)
+        for name in ('CLAUDE.md', 'AGENTS.override.md', 'AGENTS.md'):
+            path = folder / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            data = path.read_bytes()
+            # Даже пустой override исключает AGENTS.md и не расходует бюджет.
+            if name == 'AGENTS.override.md' and not data.decode('utf8', 'replace').strip():
+                break
+            if not data.strip():
+                continue
+            visible = len(data) if name == 'CLAUDE.md' else min(remaining, len(data))
+            rows.append(dict(path=path.relative_to(root).as_posix(), bytes=len(data),
+                             lost_bytes=len(data)-visible,
+                             estimated_tokens=estimate(len(data[:visible].decode('utf8', 'replace')))))
+            if name != 'CLAUDE.md':
+                remaining -= visible
+                break
+        budgets[folder] = remaining
+    return sorted(rows, key=lambda row: (-row['estimated_tokens'], -row['lost_bytes'], row['path']))
+
+
+def category(text):
+    start = text.lstrip()
+    if start.startswith(('# AGENTS.md instructions', '<INSTRUCTIONS>')):
+        return 'agents'
+    if start.startswith('<environment_context>'):
+        return 'environment'
+    if start.startswith('<recommended_plugins>'):
+        return 'recommended_plugins'
+    return 'other'
+
+
+def startup(path):
+    origin = None
+    chars = Counter()
+    collecting = True
+    with path.open(encoding='utf8') as stream:
+        for line in stream:
+            event = json.loads(line)
+            p = event['payload']
+            if event['type'] == 'event_msg' and p.get('type') in ('task_complete', 'turn_aborted'):
+                break
+            if event['type'] == 'session_meta':
+                origin = p['originator']
+                chars['base'] = len(p['base_instructions']['text'])
+            elif event['type'] == 'response_item' and collecting:
+                if p.get('role') == 'assistant' or p.get('type') == 'function_call':
+                    collecting = False
+                elif p.get('role') in ('user', 'developer'):
+                    for part in p['content']:
+                        if part.get('type') == 'input_text':
+                            text = part['text']
+                            key = category(text)
+                            if key == 'other' and p['role'] == 'developer':
+                                key = 'developer'
+                            chars[key] += len(text)
+            elif event['type'] == 'event_msg' and p.get('type') == 'token_count':
+                usage = (p.get('info') or {}).get('last_token_usage') or {}
+                total = usage.get('input_tokens')
+                if type(total) is not int or total <= 0:
+                    continue
+                if not isinstance(origin, str) or not origin:
+                    break
+                return origin, dict(input_tokens=total, cached_input_tokens=usage.get('cached_input_tokens'),
+                                    chars=chars, unattributed_estimate=total-estimate(sum(chars.values())))
+    raise ValueError('Нет данных первого входа')
+
+
+def rollouts(root):
+    groups = defaultdict(list)
+    skipped = 0
+    for folder in directories(root):
+        for path in sorted(folder.glob('rollout-*.jsonl')):
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                origin, session = startup(path)
+            except (ValueError, TypeError, KeyError, AttributeError, OSError):
+                skipped += 1
+                continue
+            groups[origin].append(session)
+    return {key: dict(sessions=values, median_input_tokens=statistics.median(
+        row['input_tokens'] for row in values)) for key, values in groups.items()}, skipped
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path, help='корень проектов')
+    parser.add_argument('--limit', type=int, default=32768, help='бюджет проекта Codex в байтах')
+    parser.add_argument('--rollouts', type=Path, help='явный каталог rollout-*.jsonl')
+    args = parser.parse_args()
+    if args.limit < 0:
+        parser.error('лимит должен быть неотрицательным')
+    for path in (args.root, args.rollouts):
+        if path and (path.is_symlink() or not path.is_dir()):
+            parser.error('нужен каталог без симлинка')
+    origins, skipped = rollouts(args.rollouts) if args.rollouts else ({}, 0)
+    print(json.dumps(dict(files=instructions(args.root, args.limit), origins=origins,
+                          skipped_rollouts=skipped), ensure_ascii=False, indent=2))
+
+
+if __name__ == '__main__':
+    main()
