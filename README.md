@@ -62,6 +62,7 @@ bash install.sh
 | `git push <remote> :<branch>` | То же, другой синтаксис удаления remote-ветки |
 | `git push --force` / `-f` | Переписывает head ветки → ломает PR, сбрасывает ревью |
 | `gh pr close --delete-branch` | Закрывает PR **и** удаляет ветку одним выстрелом |
+| `gh pr merge --delete-branch` / `-d` | Удаляет ветку после слияния. GitHub может закрыть stacked PR, для которых она служит базой |
 | `git branch -D` / `-d` | Удаляет локальную ветку; если в ней незапушенные коммиты — работа теряется |
 
 Логика намеренно простая: **всегда спрашивать**, без сети и `gh`. Лучше один лишний
@@ -223,7 +224,7 @@ bin/permissions-audit cleanup    # удалить deprecated/compound + деду
 
 Claude Code агент может смержить PR через `gh pr merge` без человеческого ревью, если
 репозиторий не имеет branch protection. `git-branch-guard.sh` перехватывает опасные
-git-операции локально, но `gh pr merge` не попадает под его паттерны. Единственный надёжный
+git-операции локально, но пропускает `gh pr merge` без удаления ветки. Единственный надёжный
 способ запретить мердж без ревью — **branch protection на стороне GitHub**. См.
 [axisrow/claude-tools#12](https://github.com/axisrow/claude-tools/issues/12).
 
