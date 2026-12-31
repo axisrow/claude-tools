@@ -29,6 +29,15 @@
       "enabled": false
     },
     {
+      "id": "sync-main-after-merge",
+      "event": "PostToolUse",
+      "matcher": "Bash",
+      "command": "hooks/sync-main-after-merge.sh",
+      "timeout": 15,
+      "statusMessage": "Проверка origin/main после мержа PR",
+      "enabled": false
+    },
+    {
       "id": "auto-continue",
       "event": "Stop",
       "command": "hooks/auto-continue.mjs",
