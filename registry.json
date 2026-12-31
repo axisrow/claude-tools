@@ -11,6 +11,15 @@
       "enabled": true
     },
     {
+      "id": "danger-guard",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "command": "hooks/danger-guard.sh",
+      "timeout": 5,
+      "statusMessage": "Проверка опасных команд",
+      "enabled": false
+    },
+    {
       "id": "ao-worker-no-launch",
       "event": "PreToolUse",
       "matcher": "Bash",
